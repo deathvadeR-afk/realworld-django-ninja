@@ -8,6 +8,7 @@ from ninja.testing import TestClient
 from parameterized import parameterized
 
 from articles.api import router
+from articles.api import tidy_tags
 from articles.models import Article, Tag
 from helpers.jwt_utils import create_jwt_token
 
@@ -498,3 +499,73 @@ class TagViewSet(TestCase):
         data = loads(response.content)
         self.assertEqual(data, {"tags": mock.ANY})
         self.assertEqual(set(data["tags"]), {"red", "green", "blue"})
+
+
+class TidyTagsTest(TestCase):
+    def test_qp_smdjango_9_1_trims_surrounding_spaces(self):
+        self.assertEqual(tidy_tags([" Ninja ", "Django "]), ["Ninja", "Django"])
+
+    def test_qp_smdjango_9_2_drops_names_empty_after_trimming(self):
+        self.assertEqual(tidy_tags(["", "   ", "Ninja"]), ["Ninja"])
+
+    def test_qp_smdjango_9_3_removes_case_insensitive_duplicates(self):
+        self.assertEqual(tidy_tags(["ninja", "Django", "NINJA", "django"]), ["ninja", "Django"])
+
+    def test_qp_smdjango_9_8_tidying_creates_no_article(self):
+        tidy_tags([" Django"])
+        self.assertEqual(Article.objects.count(), 0)
+
+
+class TidyTagsApiTest(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="testuser", email="test@email.test", password="testpassword")
+        access_token = str(create_jwt_token(self.user))
+        self.client = TestClient(
+            router, headers={"Authorization": f"Token {access_token}", "Content-Type": "application/json"}
+        )
+        self.article = Article.objects.create(
+            author=self.user,
+            title="Test Title",
+            summary="Test summary",
+            content="Test content",
+            slug="test-slug",
+        )
+
+    def test_qp_smdjango_9_4_create_stores_tidied_tags(self):
+        new_article_data = {
+            "article": {
+                "title": "New Test Title",
+                "description": "New Test Description",
+                "body": "New Test Content",
+                "tagList": [" Django", "django", "", "Ninja "],
+            }
+        }
+        response = self.client.post("/articles", json=new_article_data)
+        self.assertEqual(response.status_code, 201)
+        article = Article.objects.get(slug=response.data["article"]["slug"])
+        self.assertEqual(sorted(article.tags.values_list("name", flat=True)), ["Django", "Ninja"])
+
+    def test_qp_smdjango_9_5_update_stores_tidied_tags(self):
+        update_article_data = {"article": {"tagList": [" Django", "django", "", "Ninja "]}}
+        response = self.client.put(f"/articles/{self.article.slug}", json=update_article_data)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(sorted(self.article.tags.values_list("name", flat=True)), ["Django", "Ninja"])
+
+    def test_qp_smdjango_9_6_create_without_tag_list_has_no_tags(self):
+        new_article_data = {
+            "article": {
+                "title": "New Test Title",
+                "description": "New Test Description",
+                "body": "New Test Content",
+            }
+        }
+        response = self.client.post("/articles", json=new_article_data)
+        self.assertEqual(response.status_code, 201)
+        article = Article.objects.get(slug=response.data["article"]["slug"])
+        self.assertEqual(article.tags.count(), 0)
+
+    def test_qp_smdjango_9_7_title_only_update_keeps_existing_tags(self):
+        self.article.tags.add(Tag.objects.create(name="Ninja"))
+        response = self.client.put(f"/articles/{self.article.slug}", json={"article": {"title": "New Test Title"}})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(list(self.article.tags.values_list("name", flat=True)), ["Ninja"])
