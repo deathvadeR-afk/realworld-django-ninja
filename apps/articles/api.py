@@ -12,6 +12,20 @@ from helpers.empty import EMPTY
 from helpers.exceptions import clean_integrity_error, get_or_404
 from helpers.jwt_utils import AuthedRequest, TokenAuth
 
+
+def tidy_tags(tags: list[str]) -> list[str]:
+    """Trim spaces, drop empty names and later case-insensitive repeats, keeping first spelling and order."""
+    tidied: list[str] = []
+    seen: set[str] = set()
+    for name in tags:
+        name = name.strip(" ")
+        if not name or name.lower() in seen:
+            continue
+        seen.add(name.lower())
+        tidied.append(name)
+    return tidied
+
+
 router = Router()
 
 
@@ -71,7 +85,9 @@ def list_articles(
 @router.post("/articles", auth=TokenAuth(), response={201: Any, 409: Any, 422: Any})
 def create_article(request: AuthedRequest, data: ArticleCreateSchema) -> tuple[int, dict[str, Any]]:
     tag_objs = (
-        [Tag.objects.get_or_create(name=name)[0] for name in data.article.tags] if data.article.tags != EMPTY else []
+        [Tag.objects.get_or_create(name=name)[0] for name in tidy_tags(data.article.tags)]
+        if data.article.tags != EMPTY
+        else []
     )
     with transaction.atomic():
         try:
@@ -114,7 +130,11 @@ def update(request: AuthedRequest, slug: str, data: ArticlePartialUpdateSchema) 
         raise AuthorizationError
     update_data = data.article.dict(exclude_unset=True)
     new_tags = update_data.pop("tags", EMPTY)
-    tag_objs = [Tag.objects.get_or_create(name=name)[0] for name in new_tags] if new_tags is not EMPTY else EMPTY
+    tag_objs = (
+        [Tag.objects.get_or_create(name=name)[0] for name in tidy_tags(new_tags)]
+        if new_tags is not EMPTY
+        else EMPTY
+    )
     with transaction.atomic():
         updated_fields = []
         for attr, value in update_data.items():
