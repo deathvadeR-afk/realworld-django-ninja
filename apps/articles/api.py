@@ -15,6 +15,20 @@ from helpers.jwt_utils import AuthedRequest, TokenAuth
 router = Router()
 
 
+def tidy_tag_list(names: list[str]) -> list[str]:
+    """Trim tag names, drop blank ones and case-insensitive repeats, keeping first spelling and order. No DB access."""
+    seen: set[str] = set()
+    tidied: list[str] = []
+    for name in names:
+        stripped = name.strip()
+        key = stripped.casefold()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        tidied.append(stripped)
+    return tidied
+
+
 @router.post("/articles/{slug}/favorite", auth=TokenAuth(), response={200: Any, 404: Any})
 def favorite(request: AuthedRequest, slug: str) -> dict[str, Any] | tuple[int, dict[str, Any]]:
     article = get_or_404(Article.objects.with_favorites(request.user), "article", slug=slug)
@@ -70,9 +84,8 @@ def list_articles(
 
 @router.post("/articles", auth=TokenAuth(), response={201: Any, 409: Any, 422: Any})
 def create_article(request: AuthedRequest, data: ArticleCreateSchema) -> tuple[int, dict[str, Any]]:
-    tag_objs = (
-        [Tag.objects.get_or_create(name=name)[0] for name in data.article.tags] if data.article.tags != EMPTY else []
-    )
+    tag_names = tidy_tag_list(data.article.tags) if data.article.tags != EMPTY else []
+    tag_objs = [Tag.objects.get_or_create(name=name)[0] for name in tag_names]
     with transaction.atomic():
         try:
             article = Article.objects.create(
@@ -114,7 +127,11 @@ def update(request: AuthedRequest, slug: str, data: ArticlePartialUpdateSchema) 
         raise AuthorizationError
     update_data = data.article.dict(exclude_unset=True)
     new_tags = update_data.pop("tags", EMPTY)
-    tag_objs = [Tag.objects.get_or_create(name=name)[0] for name in new_tags] if new_tags is not EMPTY else EMPTY
+    tag_objs = (
+        [Tag.objects.get_or_create(name=name)[0] for name in tidy_tag_list(new_tags)]
+        if new_tags is not EMPTY
+        else EMPTY
+    )
     with transaction.atomic():
         updated_fields = []
         for attr, value in update_data.items():
