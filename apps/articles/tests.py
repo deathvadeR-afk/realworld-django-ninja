@@ -498,3 +498,54 @@ class TagViewSet(TestCase):
         data = loads(response.content)
         self.assertEqual(data, {"tags": mock.ANY})
         self.assertEqual(set(data["tags"]), {"red", "green", "blue"})
+
+
+class TagTidyingTest(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="testuser", email="test@email.test", password="testpassword")
+        access_token = str(create_jwt_token(self.user))
+        self.client = TestClient(
+            router, headers={"Authorization": f"Token {access_token}", "Content-Type": "application/json"}
+        )
+
+    def test_qp_smdjango_10_1_tidies_example_tag_list_on_create(self):
+        new_article_data = {
+            "article": {
+                "title": "New Test Title",
+                "description": "New Test Description",
+                "body": "New Test Content",
+                "tagList": [" Django", "django", "", "Ninja "],
+            }
+        }
+        response = self.client.post("/articles", json=new_article_data)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["article"]["tagList"], ["Django", "Ninja"])
+        article = Article.objects.get(slug="new-test-title")
+        self.assertEqual(sorted(article.tags.values_list("name", flat=True)), ["Django", "Ninja"])
+
+    def test_qp_smdjango_10_2_trims_spaces_from_tags_on_update(self):
+        article = Article.objects.create(
+            author=self.user,
+            title="Test Title",
+            summary="Test summary",
+            content="Test content",
+            slug="test-slug",
+        )
+        article.tags.add(Tag.objects.create(name="Old"))
+        update_article_data = {"article": {"tagList": ["  Python "]}}
+        response = self.client.put(f"/articles/{article.slug}", json=update_article_data)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["article"]["tagList"], ["Python"])
+        self.assertEqual(list(article.tags.values_list("name", flat=True)), ["Python"])
+
+    def test_qp_smdjango_10_3_keeps_first_spelling_of_case_insensitive_duplicates(self):
+        from articles.api import tidy_tag_list
+
+        self.assertEqual(tidy_tag_list(["react", "Vue", "REACT", "vue", "Svelte"]), ["react", "Vue", "Svelte"])
+        self.assertEqual(Article.objects.count(), 0)
+
+    def test_qp_smdjango_10_4_drops_tags_empty_after_trimming_without_creating_articles(self):
+        from articles.api import tidy_tag_list
+
+        self.assertEqual(tidy_tag_list(["", "   ", "Go"]), ["Go"])
+        self.assertEqual(Article.objects.count(), 0)
