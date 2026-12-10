@@ -49,9 +49,11 @@ class Article(models.Model):
     objects = ArticleManager()
 
     def save(self, *args, **kwargs) -> None:
-        self.slug = slugify(self.title)
-        if Article.objects.filter(slug=self.slug).exclude(pk=self.pk).exists():
-            self.slug = f"{self.slug}-{uuid.uuid4().hex[:8]}"
+        stored = Article.objects.filter(pk=self.pk).values("title").first() if self.pk else None
+        if stored is None or stored["title"] != self.title:
+            self.slug = slugify(self.title)
+            if Article.objects.filter(slug=self.slug).exclude(pk=self.pk).exists():
+                self.slug = f"{self.slug}-{uuid.uuid4().hex[:8]}"
         super().save(*args, **kwargs)
 
     def as_markdown(self) -> str:

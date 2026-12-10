@@ -474,6 +474,45 @@ class ArticleViewSetTest(TestCase):
         self._valid_timestamps_in_output_dict(response.data["article"])
         self.assertEqual(self.article.favorites.count(), 0)
 
+    def _create_shared_title_article(self):
+        Article.objects.create(author=self.user, title="Same Title", summary="Same summary", content="Same content")
+        second = Article.objects.create(author=self.user, title="Same Title", summary="Same summary", content="Same content")
+        return Article.objects.get(pk=second.pk).slug
+
+    def test_update_article_description_only_keeps_stored_slug_on_shared_title(self):
+        stored_slug = self._create_shared_title_article()
+        response = self.client.put(f"/articles/{stored_slug}", json={"article": {"description": "new text"}})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["article"]["slug"], stored_slug)
+        self.assertEqual(Article.objects.get(title="Same Title", summary="new text").slug, stored_slug)
+
+    def test_update_article_description_only_reply_slug_returns_200_on_get(self):
+        stored_slug = self._create_shared_title_article()
+        response = self.client.put(f"/articles/{stored_slug}", json={"article": {"description": "new text"}})
+        self.assertEqual(response.status_code, 200)
+        reply_slug = response.data["article"]["slug"]
+        get_response = self.client.get(f"/articles/{reply_slug}")
+        self.assertEqual(get_response.status_code, 200)
+
+    def test_update_article_own_unchanged_title_keeps_stored_slug(self):
+        stored_slug = self._create_shared_title_article()
+        response = self.client.put(f"/articles/{stored_slug}", json={"article": {"title": "Same Title"}})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["article"]["slug"], stored_slug)
+
+    def test_update_article_changed_title_to_unused_slug_derives_new_slug(self):
+        stored_slug = self._create_shared_title_article()
+        response = self.client.put(f"/articles/{stored_slug}", json={"article": {"title": "Another Title"}})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["article"]["slug"], "another-title")
+
+    def test_update_article_changed_title_to_taken_slug_adds_random_suffix(self):
+        Article.objects.create(author=self.other_user, title="Other Title", summary="Other summary", content="Other content")
+        stored_slug = self._create_shared_title_article()
+        response = self.client.put(f"/articles/{stored_slug}", json={"article": {"title": "Other Title"}})
+        self.assertEqual(response.status_code, 200)
+        self.assertRegex(response.data["article"]["slug"], r"^other-title-[0-9a-f]{8}$")
+
 
 class TagViewSet(TestCase):
     def setUp(self):
