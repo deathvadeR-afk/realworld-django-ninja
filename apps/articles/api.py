@@ -53,6 +53,7 @@ def list_articles(
     tag: str | None = None,
     author: str | None = None,
     favorited: str | None = None,
+    title: str | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> dict[str, Any]:
@@ -60,6 +61,7 @@ def list_articles(
     queryset = queryset.filter(tags__name=tag) if tag else queryset
     queryset = queryset.filter(author__username=author) if author else queryset
     queryset = queryset.filter(favorites__username=favorited) if favorited else queryset
+    queryset = queryset.filter(title__icontains=title) if title else queryset
     queryset = queryset.order_by("-created")
     articles = list(queryset[offset : offset + limit])
     return {

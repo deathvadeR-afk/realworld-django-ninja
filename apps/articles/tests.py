@@ -85,6 +85,48 @@ class ArticleViewSetTest(TestCase):
         self.assertEqual(response.data.get("articles", None), [self.other_article_list_out])
         self._valid_timestamps_in_output_dict(response.data.get("articles", None)[0])
 
+    def test_get_articles_filter_by_title(self):
+        response = self.client.get("/articles?title=other", user=self.user)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data.get("articles", None), [self.other_article_list_out])
+        self.assertEqual(response.data.get("articlesCount", None), 1)
+        self._valid_timestamps_in_output_dict(response.data.get("articles", None)[0])
+
+    def test_get_articles_filter_by_title_ignores_case(self):
+        response = self.client.get("/articles?title=TEST", user=self.user)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            sorted(article["title"] for article in response.data.get("articles", None)),
+            ["Other Test Title", "Test Title"],
+        )
+        self.assertEqual(response.data.get("articlesCount", None), 2)
+
+    def test_get_articles_filter_by_title_no_match(self):
+        response = self.client.get("/articles?title=nothing-like-this", user=self.user)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, {"articles": [], "articlesCount": 0})
+
+    def test_get_articles_filter_by_title_with_author(self):
+        response = self.client.get("/articles?title=test&author=otheruser", user=self.user)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data.get("articles", None), [self.other_article_list_out])
+        self._valid_timestamps_in_output_dict(response.data.get("articles", None)[0])
+
+    def test_get_articles_filter_by_empty_title(self):
+        response = self.client.get("/articles?title=", user=self.user)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            sorted(article["title"] for article in response.data.get("articles", None)),
+            ["Other Test Title", "Test Title"],
+        )
+        self.assertEqual(response.data.get("articlesCount", None), 2)
+
+    def test_get_articles_filter_by_title_count_before_limit(self):
+        response = self.client.get("/articles?title=test&limit=1", user=self.user)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data.get("articles", None)), 1)
+        self.assertEqual(response.data.get("articlesCount", None), 2)
+
     def test_get_articles_filter_by_author(self):
         response = self.client.get("/articles?author=otheruser", user=self.user)
         self.assertEqual(response.status_code, 200)
